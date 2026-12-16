@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>가상 라이딩 대시보드 (BLE 파워·케이던스 연동)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .app {
+      width: 100%;
+      max-width: 920px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .header h1 { font-size: 1.2rem; font-weight: 700; }
+    .badge {
+      background: rgba(74, 222, 128, 0.16);
+      color: #4ade80;
+      border: 1px solid rgba(74, 222, 128, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .badge.ble-on {
+      background: rgba(56, 189, 248, 0.18);
+      color: #38bdf8;
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+    .ble-panel {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ble-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+    .ble-status {
+      font-size: 0.85rem;
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+    .btn-ble {
+      background: #0284c7;
+      color: #ffffff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-ble.connected {
+      background: #16a34a;
+    }
+    .ble-hint {
+      font-size: 0.76rem;
+      color: #94a3b8;
+      line-height: 1.45;
+    }
+    .canvas-wrap {
+      position: relative;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid #334155;
+      background: #1e293b;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 210px;
+    }
+    .hud-overlay {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      right: 10px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      gap: 8px;
+    }
+    .hud-pill {
+      background: rgba(15, 23, 42, 0.78);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      border: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    @media (max-width: 540px) {
+      .grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 12px;
+      text-align: center;
+    }
+    .card.highlight {
+      border-color: rgba(56, 189, 248, 0.5);
+      background: #1b283d;
+    }
+    .card .label { font-size: 0.78rem; color: #94a3b8; margin-bottom: 4px; }
+    .card .val-row { display: flex; justify-content: center; align-items: baseline; gap: 3px; }
+    .card .val {
+      font-size: 1.55rem;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+    .card .sub-val {
+      font-size: 0.76rem;
+      color: #cbd5e1;
+      margin-top: 3px;
+      font-variant-numeric: tabular-nums;
+    }
+    .card .unit { font-size: 0.8rem; color: #94a3b8; }
+    .c-speed { color: #38bdf8; }
+    .c-power { color: #fb923c; }
+    .c-cadence { color: #c084fc; }
+    .c-dist { color: #4ade80; }
+    .c-time { color: #f8fafc; }
+    .c-grade { color: #f87171; }
+
+    .controls {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .mode-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding-bottom: 8px;
+      border-bottom: 1px solid #334155;
+    }
+    .mode-info {
+      font-size: 0.83rem;
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+    .btn-mode {
+      background: #0ea5e9;
+      color: #0f172a;
+      border: none;
+      padding: 8px 14px;
+      font-size: 0.82rem;
+      border-radius: 999px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-mode.manual {
+      background: #475569;
+      color: #f8fafc;
+    }
+    .slider-row {
+      display: grid;
+      grid-template-columns: 115px 1fr 68px;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    input[type="range"] {
+      width: 100%;
+      height: 28px;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+    input[type="range"]:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    .btn-row { display: flex; gap: 10px; }
+    .btn-main {
+      border: none;
+      border-radius: 12px;
+      padding: 14px 18px;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-start { background: #2563eb; color: #fff; flex: 1; }
+    .btn-start.running { background: #d97706; }
+    .btn-reset { background: #334155; color: #f8fafc; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <h1>가상 라이딩 시뮬레이터</h1>
+      <span class="badge" id="topBadge"><span class="live-dot"></span><span id="statusLabel">실시간 주행 중 · 약 20 km/h</span></span>
+    </div>
+
+    <div class="ble-panel">
+      <div class="ble-top">
+        <span class="ble-status" id="bleStatus">블루투스 센서: 미연결 (가상 시뮬레이션 동작 중)</span>
+        <button class="btn-ble" id="connectBleBtn">실내자전거·센서 블루투스 연결</button>
+      </div>
+      <div class="ble-hint">
+        표준 BLE 실내자전거(FTMS), 파워미터(CPS), 케이던스 센서(CSC)를 지원합니다. (케이던스만 수신될 경우 RPM 기반 추정 파워가 반영됩니다. iPad Safari는 Web Bluetooth 미지원이므로 iPad에서는 Bluefy 등 Web BLE 브라우저 및 HTTPS 환경에서 연결됩니다.)
+      </div>
+    </div>
+
+    <div class="canvas-wrap">
+      <canvas id="courseCanvas" width="840" height="210"></canvas>
+      <div class="hud-overlay">
+        <div class="hud-pill" id="hudGrade">경사도: +0.0%</div>
+        <div class="hud-pill" id="hudMeter">누적 거리: 0 m</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <div class="label">속도</div>
+        <div class="val-row"><span class="val c-speed" id="valSpeed">20.0</span><span class="unit">km/h</span></div>
+        <div class="sub-val" id="subSpeed">초당 5.6 m 이동</div>
+      </div>
+      <div class="card highlight">
+        <div class="label">주행 거리 (실시간)</div>
+        <div class="val-row"><span class="val c-dist" id="valDist">0.000</span><span class="unit">km</span></div>
+        <div class="sub-val" id="subDist">0 m</div>
+      </div>
+      <div class="card highlight">
+        <div class="label">주행 시간 (실시간)</div>
+        <div class="val-row"><span class="val c-time" id="valTime">00:00:00</span></div>
+        <div class="sub-val" id="subTime">0초 경과</div>
+      </div>
+      <div class="card">
+        <div class="label">파워</div>
+        <div class="val-row"><span class="val c-power" id="valPower">125</span><span class="unit">W</span></div>
+        <div class="sub-val" id="subPower">가상 자동 값</div>
+      </div>
+      <div class="card">
+        <div class="label">케이던스</div>
+        <div class="val-row"><span class="val c-cadence" id="valCadence">78</span><span class="unit">RPM</span></div>
+        <div class="sub-val" id="subCadence">가상 자동 값</div>
+      </div>
+      <div class="card">
+        <div class="label">경사도</div>
+        <div class="val-row"><span class="val c-grade" id="valGrade">0.0</span><span class="unit">%</span></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="mode-bar">
+        <span class="mode-info" id="modeText">현재 모드: 자동 시뮬레이션 (시속 20km 내외 자동 주행)</span>
+        <button class="btn-mode" id="modeBtn">수동 슬라이더 전환</button>
+      </div>
+      <div class="slider-row">
+        <label for="powerSlider">파워 (W)</label>
+        <input id="powerSlider" type="range" min="50" max="450" step="5" value="125" disabled />
+        <span id="powerLabel">125 W</span>
+      </div>
+      <div class="slider-row">
+        <label for="cadenceSlider">케이던스</label>
+        <input id="cadenceSlider" type="range" min="40" max="120" step="1" value="78" disabled />
+        <span id="cadenceLabel">78 RPM</span>
+      </div>
+      <div class="btn-row">
+        <button class="btn-main btn-start running" id="toggleBtn">일시정지</button>
+        <button class="btn-main btn-reset" id="resetBtn">초기화</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const totalMass = 81.5; // 라이더 73kg + 자전거 8.5kg
+    let isRiding = true;
+    let autoSim = true;
+    let bleConnected = false;
+    let hasDirectPower = false;
+    let hasDirectCadence = false;
+
+    let elapsedWholeSec = 0;
+    let fractionalSec = 0;
+    let distanceM = 0;
+    let speedKmh = 20.0;
+    let power = 125;
+    let cadence = 78;
+    let gradient = 0.0;
+    let simClock = 0;
+
+    // CSC 케이던스 계산용 이전 누적값
+    let prevCrankRevs = null;
+    let prevCrankTime = null;
+    let lastCadencePacketAt = 0;
+
+    const canvas = document.getElementById("courseCanvas");
+    const ctx = canvas.getContext("2d");
+    const powerSlider = document.getElementById("powerSlider");
+    const cadenceSlider = document.getElementById("cadenceSlider");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const resetBtn = document.getElementById("resetBtn");
+    const modeBtn = document.getElementById("modeBtn");
+    const modeText = document.getElementById("modeText");
+    const statusLabel = document.getElementById("statusLabel");
+    const topBadge = document.getElementById("topBadge");
+    const bleStatus = document.getElementById("bleStatus");
+    const connectBleBtn = document.getElementById("connectBleBtn");
+
+    function syncSliderAvailability() {
+      const disableSliders = autoSim || bleConnected;
+      powerSlider.disabled = disableSliders;
+      cadenceSlider.disabled = disableSliders;
+    }
+
+    modeBtn.addEventListener("click", function () {
+      autoSim = !autoSim;
+      syncSliderAvailability();
+      modeBtn.textContent = autoSim ? "수동 슬라이더 전환" : "자동 시뮬레이션 복귀";
+      modeBtn.classList.toggle("manual", !autoSim);
+      updateModeMessage();
+    });
+
+    function updateModeMessage() {
+      if (bleConnected) {
+        modeText.textContent = "현재 모드: 블루투스 센서 연동 중 (실측 파워·케이던스 반영)";
+      } else if (autoSim) {
+        modeText.textContent = "현재 모드: 자동 시뮬레이션 (시속 20km 내외 자동 주행)";
+      } else {
+        modeText.textContent = "현재 모드: 수동 조작 (아래 슬라이더로 파워·케이던스 조절)";
+      }
+    }
+
+    powerSlider.addEventListener("input", function () {
+      power = Number(powerSlider.value);
+      document.getElementById("powerLabel").textContent = power + " W";
+      document.getElementById("valPower").textContent = power;
+    });
+
+    cadenceSlider.addEventListener("input", function () {
+      cadence = Number(cadenceSlider.value);
+      document.getElementById("cadenceLabel").textContent = cadence + " RPM";
+      document.getElementById("valCadence").textContent = cadence;
+    });
+
+    toggleBtn.addEventListener("click", function () {
+      isRiding = !isRiding;
+      toggleBtn.textContent = isRiding ? "일시정지" : "주행 재개";
+      toggleBtn.classList.toggle("running", isRiding);
+      statusLabel.textContent = isRiding
+        ? (bleConnected ? "BLE 센서 주행 중" : "실시간 주행 중 · 약 20 km/h")
+        : "일시정지됨";
+    });
+
+    resetBtn.addEventListener("click", function () {
+      elapsedWholeSec = 0;
+      fractionalSec = 0;
+      distanceM = 0;
+      simClock = 0;
+      speedKmh = (autoSim && !bleConnected) ? 20.0 : 0.0;
+      updateUI();
+      drawScene();
+    });
+
+    // --- Web Bluetooth 파서 (FTMS Indoor Bike Data, CPS Cycling Power, CSC Cadence) ---
+    function parseFtmsIndoorBikeData(dataView) {
+      const flags = dataView.getUint16(0, true);
+      let offset = 2;
+
+      // Bit 0: More Data (0 = Instantaneous Speed present)
+      if ((flags & 0x0001) === 0) {
+        offset += 2; // Instantaneous Speed (0.01 km/h)
+      }
+      if (flags & 0x0002) offset += 2; // Average Speed
+      if (flags & 0x0004) {
+        // Instantaneous Cadence (0.5 rpm)
+        if (offset + 2 <= dataView.byteLength) {
+          const rawCad = dataView.getUint16(offset, true);
+          cadence = Math.max(0, Math.round(rawCad * 0.5));
+          hasDirectCadence = true;
+          lastCadencePacketAt = Date.now();
+          offset += 2;
+        }
+      }
+      if (flags & 0x0008) offset += 2; // Average Cadence
+      if (flags & 0x0010) offset += 3; // Total Distance
+      if (flags & 0x0020) offset += 2; // Resistance Level
+      if (flags & 0x0040) {
+        // Instantaneous Power (sint16 watts)
+        if (offset + 2 <= dataView.byteLength) {
+          const rawPower = dataView.getInt16(offset, true);
+          power = Math.max(0, rawPower);
+          hasDirectPower = true;
+          offset += 2;
+        }
+      }
+    }
+
+    function parseCyclingPower(dataView) {
+      const flags = dataView.getUint16(0, true);
+      const instPower = dataView.getInt16(2, true);
+      power = Math.max(0, instPower);
+      hasDirectPower = true;
+
+      let offset = 4;
+      if (flags & 0x0001) offset += 1; // Pedal Power Balance
+      if (flags & 0x0002) offset += 2; // Accumulated Torque
+      if (flags & 0x0004) offset += 4; // Wheel Revolution Data
+      if (flags & 0x0020) {
+        // Crank Revolution Data (uint16 revs, uint16 last crank event time in 1/1024s)
+        if (offset + 4 <= dataView.byteLength) {
+          const revs = dataView.getUint16(offset, true);
+          const eventTime = dataView.getUint16(offset + 2, true);
+          updateCadenceFromRevs(revs, eventTime);
+        }
+      }
+    }
+
+    function parseCscMeasurement(dataView) {
+      const flags = dataView.getUint8(0);
+      let offset = 1;
+      if (flags & 0x01) {
+        offset += 6; // Wheel revs (4B) + last wheel event time (2B)
+      }
+      if (flags & 0x02) {
+        if (offset + 4 <= dataView.byteLength) {
+          const revs = dataView.getUint16(offset, true);
+          const eventTime = dataView.getUint16(offset + 2, true);
+          updateCadenceFromRevs(revs, eventTime);
+        }
+      }
+    }
+
+    function updateCadenceFromRevs(revs, eventTime) {
+      lastCadencePacketAt = Date.now();
+      if (prevCrankRevs !== null && prevCrankTime !== null) {
+        const revDiff = (revs - prevCrankRevs + 65536) % 65536;
+        const timeDiff = ((eventTime - prevCrankTime + 65536) % 65536) / 1024.0;
+        if (timeDiff > 0 && revDiff > 0 && timeDiff < 5.0) {
+          const rpm = Math.round((revDiff / timeDiff) * 60.0);
+          if (rpm >= 0 && rpm <= 220) {
+            cadence = rpm;
+            hasDirectCadence = true;
+          }
+        }
+      }
+      prevCrankRevs = revs;
+      prevCrankTime = eventTime;
+    }
+
+    connectBleBtn.addEventListener("click", async function () {
+      if (!navigator.bluetooth) {
+        bleStatus.textContent = "이 브라우저에서는 Web Bluetooth가 지원되지 않습니다. (iPad는 Bluefy 앱·HTTPS 환경 필요)";
+        return;
+      }
+      try {
+        bleStatus.textContent = "주변 실내자전거·센서 검색 중...";
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [
+            0x1826, // Fitness Machine Service (FTMS)
+            0x1818, // Cycling Power Service (CPS)
+            0x1816  // Cycling Speed and Cadence (CSC)
+          ]
+        });
+
+        const server = await device.gatt.connect();
+        bleConnected = true;
+        hasDirectPower = false;
+        hasDirectCadence = false;
+        prevCrankRevs = null;
+        prevCrankTime = null;
+        syncSliderAvailability();
+        updateModeMessage();
+
+        connectBleBtn.textContent = "연결됨: " + (device.name || "BLE 센서");
+        connectBleBtn.classList.add("connected");
+        topBadge.classList.add("ble-on");
+        statusLabel.textContent = "BLE 센서 주행 중";
+        bleStatus.textContent = "연결됨: " + (device.name || "BLE 기기") + " (데이터 수신 대기 중)";
+
+        device.addEventListener("gattserverdisconnected", function () {
+          bleConnected = false;
+          hasDirectPower = false;
+          hasDirectCadence = false;
+          syncSliderAvailability();
+          updateModeMessage();
+          connectBleBtn.textContent = "실내자전거·센서 블루투스 연결";
+          connectBleBtn.classList.remove("connected");
+          topBadge.classList.remove("ble-on");
+          statusLabel.textContent = isRiding ? "실시간 주행 중 · 약 20 km/h" : "일시정지됨";
+          bleStatus.textContent = "블루투스 연결 해제됨 (가상 시뮬레이션 복귀)";
+        });
+
+        // 1) FTMS Indoor Bike Data (0x1826 / 0x2AD2)
+        try {
+          const ftmsService = await server.getPrimaryService(0x1826);
+          const indoorChar = await ftmsService.getCharacteristic(0x2ad2);
+          await indoorChar.startNotifications();
+          indoorChar.addEventListener("characteristicvaluechanged", function (e) {
+            parseFtmsIndoorBikeData(e.target.value);
+            bleStatus.textContent = "연결됨 (" + (device.name || "FTMS 바이크") + ") · 파워 " + power + "W / 케이던스 " + cadence + "RPM";
+          });
+        } catch (_) {}
+
+        // 2) Cycling Power (0x1818 / 0x2A63)
+        try {
+          const cpsService = await server.getPrimaryService(0x1818);
+          const powerChar = await cpsService.getCharacteristic(0x2a63);
+          await powerChar.startNotifications();
+          powerChar.addEventListener("characteristicvaluechanged", function (e) {
+            parseCyclingPower(e.target.value);
+            bleStatus.textContent = "연결됨 (" + (device.name || "파워미터") + ") · 파워 " + power + "W / 케이던스 " + cadence + "RPM";
+          });
+        } catch (_) {}
+
+        // 3) Cycling Speed & Cadence (0x1816 / 0x2A5B)
+        try {
+          const cscService = await server.getPrimaryService(0x1816);
+          const cscChar = await cscService.getCharacteristic(0x2a5b);
+          await cscChar.startNotifications();
+          cscChar.addEventListener("characteristicvaluechanged", function (e) {
+            parseCscMeasurement(e.target.value);
+            bleStatus.textContent = "연결됨 (" + (device.name || "케이던스 센서") + ") · 파워 " + power + "W / 케이던스 " + cadence + "RPM";
+          });
+        } catch (_) {}
+
+      } catch (err) {
+        bleStatus.textContent = "연결 취소 또는 오류: " + (err && err.message ? err.message : "선택되지 않음");
+      }
+    });
+
+    function formatTime(sec) {
+      const h = String(Math.floor(sec / 3600)).padStart(2, "0");
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+      const s = String(sec % 60).padStart(2, "0");
+      return h + ":" + m + ":" + s;
+    }
+
+    function stepSimulation(dt) {
+      if (!isRiding) return;
+
+      simClock += dt;
+      fractionalSec += dt;
+      if (fractionalSec >= 1) {
+        const wholeAdd = Math.floor(fractionalSec);
+        elapsedWholeSec += wholeAdd;
+        fractionalSec -= wholeAdd;
+      }
+
+      const phase = (distanceM % 500) / 500;
+      gradient = Math.sin(phase * Math.PI * 2) * 3.5;
+
+      const gravityForce = totalMass * 9.81 * (gradient / 100);
+      const rollingForce = totalMass * 9.81 * 0.004;
+
+      if (bleConnected) {
+        // 3초 이상 케이던스 신호가 없으면 페달 멈춤으로 간주해 0 RPM 처리
+        if (hasDirectCadence && lastCadencePacketAt > 0 && (Date.now() - lastCadencePacketAt > 3000)) {
+          cadence = 0;
+        }
+        // 파워 센서가 없고 케이던스만 있을 경우 RPM 기반 추정 파워 반영
+        if (!hasDirectPower) {
+          const estPower = cadence > 0 ? Math.round((cadence / 80) * 125 + Math.max(gradient, 0) * 18) : 0;
+          power = Math.max(0, estPower);
+        }
+
+        const currentMs = Math.max(speedKmh / 3.6, 0.2);
+        const aeroForce = 0.5 * 1.225 * 0.32 * currentMs * currentMs;
+        const totalResist = Math.max(gravityForce + rollingForce + aeroForce, 5.0);
+
+        if (power <= 0 && cadence === 0) {
+          speedKmh = Math.max(0, speedKmh * 0.92);
+        } else {
+          const targetMs = power / totalResist;
+          const smoothedMs = currentMs * 0.85 + targetMs * 0.15;
+          speedKmh = Math.max(smoothedMs * 3.6, 0);
+        }
+        distanceM += (speedKmh / 3.6) * dt;
+      } else if (autoSim) {
+        const targetKmh = 20.0 + Math.sin(simClock * 0.7) * 1.1 + Math.cos(simClock * 1.9) * 0.5 - (gradient * 0.35);
+        const clampedKmh = Math.max(16.5, Math.min(23.5, targetKmh));
+        speedKmh = speedKmh * 0.9 + clampedKmh * 0.1;
+
+        const currentMs = speedKmh / 3.6;
+        const aeroForce = 0.5 * 1.225 * 0.32 * currentMs * currentMs;
+        const requiredPower = Math.max((gravityForce + rollingForce + aeroForce) * currentMs, 65);
+        power = Math.round(power * 0.85 + requiredPower * 0.15);
+
+        const targetCadence = 78 + Math.sin(simClock * 1.1) * 4 + (speedKmh - 20.0) * 1.8;
+        cadence = Math.round(cadence * 0.85 + targetCadence * 0.15);
+
+        distanceM += currentMs * dt;
+      } else {
+        const currentMs = Math.max(speedKmh / 3.6, 1.0);
+        const aeroForce = 0.5 * 1.225 * 0.32 * currentMs * currentMs;
+        const totalResist = Math.max(gravityForce + rollingForce + aeroForce, 5.0);
+
+        const targetMs = power / totalResist;
+        const smoothedMs = currentMs * 0.85 + targetMs * 0.15;
+
+        speedKmh = Math.max(smoothedMs * 3.6, 0);
+        distanceM += smoothedMs * dt;
+      }
+
+      powerSlider.value = Math.min(450, Math.max(50, power));
+      cadenceSlider.value = Math.min(120, Math.max(40, cadence));
+      document.getElementById("powerLabel").textContent = power + " W";
+      document.getElementById("cadenceLabel").textContent = cadence + " RPM";
+
+      updateUI();
+      drawScene();
+    }
+
+    function updateUI() {
+      const currentMs = speedKmh / 3.6;
+      document.getElementById("valSpeed").textContent = speedKmh.toFixed(1);
+      document.getElementById("subSpeed").textContent = "초당 " + currentMs.toFixed(1) + " m 이동";
+
+      document.getElementById("valDist").textContent = (distanceM / 1000).toFixed(3);
+      document.getElementById("subDist").textContent = Math.floor(distanceM) + " m";
+      document.getElementById("hudMeter").textContent = "누적 거리: " + Math.floor(distanceM) + " m";
+
+      document.getElementById("valTime").textContent = formatTime(elapsedWholeSec);
+      document.getElementById("subTime").textContent = elapsedWholeSec + "초 경과";
+
+      document.getElementById("valPower").textContent = power;
+      document.getElementById("valCadence").textContent = cadence;
+      document.getElementById("valGrade").textContent = gradient.toFixed(1);
+
+      document.getElementById("subPower").textContent = bleConnected
+        ? (hasDirectPower ? "BLE 실측 파워" : "케이던스 기반 추정")
+        : (autoSim ? "가상 자동 값" : "수동 슬라이더");
+      document.getElementById("subCadence").textContent = bleConnected
+        ? (hasDirectCadence ? "BLE 실측 케이던스" : "케이던스 미수신")
+        : (autoSim ? "가상 자동 값" : "수동 슬라이더");
+
+      const sign = gradient >= 0 ? "+" : "";
+      document.getElementById("hudGrade").textContent = "경사도: " + sign + gradient.toFixed(1) + "%";
+    }
+
+    function drawScene() {
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const sky = ctx.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, "#0284c7");
+      sky.addColorStop(1, "#bae6fd");
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h);
+
+      const baseY = h * 0.72;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      for (let x = 0; x <= w; x += 6) {
+        const worldX = x + distanceM * 3.5;
+        const hill = Math.sin(worldX * 0.012) * 20 + Math.cos(worldX * 0.005) * 12;
+        ctx.lineTo(x, baseY - hill);
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fillStyle = "#16a34a";
+      ctx.fill();
+
+      const startMarker = Math.floor(distanceM / 100) * 100;
+      for (let m = startMarker; m <= startMarker + 400; m += 100) {
+        if (m === 0) continue;
+        const screenX = (w * 0.28) + (m - distanceM) * 3.5;
+        if (screenX >= -20 && screenX <= w + 20) {
+          const worldX = screenX + distanceM * 3.5;
+          const hill = Math.sin(worldX * 0.012) * 20 + Math.cos(worldX * 0.005) * 12;
+          const groundY = baseY - hill;
+
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(screenX - 1, groundY - 22, 2, 22);
+          ctx.fillStyle = "#0f172a";
+          ctx.fillRect(screenX - 20, groundY - 36, 40, 15);
+          ctx.fillStyle = "#38bdf8";
+          ctx.font = "bold 10px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillText(m + "m", screenX, groundY - 25);
+        }
+      }
+
+      const riderX = w * 0.28;
+      const worldRiderX = riderX + distanceM * 3.5;
+      const riderHill = Math.sin(worldRiderX * 0.012) * 20 + Math.cos(worldRiderX * 0.005) * 12;
+      const riderY = baseY - riderHill - 16;
+
+      ctx.save();
+      ctx.translate(riderX, riderY);
+      ctx.rotate((-gradient * 1.8 * Math.PI) / 180);
+
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(-13, 9, 8, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(13, 9, 8, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-13, 9);
+      ctx.lineTo(-2, -2);
+      ctx.lineTo(13, 9);
+      ctx.moveTo(-2, -2);
+      ctx.lineTo(7, -7);
+      ctx.lineTo(14, 9);
+      ctx.stroke();
+
+      ctx.fillStyle = "#f97316";
+      ctx.beginPath();
+      ctx.arc(2, -15, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    setInterval(function () {
+      stepSimulation(0.1);
+    }, 100);
+
+    updateUI();
+    drawScene();
+  </script>
+</body>
+</html>
